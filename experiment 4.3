@@ -1,0 +1,99 @@
+
+
+const express = require("express");
+const app = express();
+const PORT = 4000;
+
+app.use(express.json());
+
+
+let seats = {};
+const TOTAL_SEATS = 10;
+
+for (let i = 1; i <= TOTAL_SEATS; i++) {
+  seats[i] = { status: "available", lockedBy: null, lockExpiry: null };
+}
+
+
+function releaseExpiredLocks() {
+  const now = Date.now();
+  for (const [id, seat] of Object.entries(seats)) {
+    if (seat.status === "locked" && seat.lockExpiry && seat.lockExpiry < now) {
+      console.log(`🔓 Seat ${id} lock expired, releasing...`);
+      seat.status = "available";
+      seat.lockedBy = null;
+      seat.lockExpiry = null;
+    }
+  }
+}
+
+
+app.get("/seats", (req, res) => {
+  releaseExpiredLocks();
+  res.json({ success: true, seats });
+});
+
+
+app.post("/seats/:id/lock", (req, res) => {
+  releaseExpiredLocks();
+  const seatId = req.params.id;
+  const user = req.body.user || "anonymous";
+
+  if (!seats[seatId]) {
+    return res.status(404).json({ success: false, message: "Seat not found" });
+  }
+
+  const seat = seats[seatId];
+
+  if (seat.status === "booked") {
+    return res.status(400).json({ success: false, message: "Seat already booked" });
+  }
+
+  if (seat.status === "locked") {
+    return res.status(400).json({ success: false, message: "Seat already locked" });
+  }
+
+
+  seat.status = "locked";
+  seat.lockedBy = user;
+  seat.lockExpiry = Date.now() + 60 * 1000;
+
+  res.json({
+    success: true,
+    message: `Seat ${seatId} locked for ${user}. Confirm within 1 minute.`,
+    seat,
+  });
+});
+
+
+app.post("/seats/:id/confirm", (req, res) => {
+  releaseExpiredLocks();
+  const seatId = req.params.id;
+  const user = req.body.user || "anonymous";
+
+  if (!seats[seatId]) {
+    return res.status(404).json({ success: false, message: "Seat not found" });
+  }
+
+  const seat = seats[seatId];
+
+  if (seat.status === "booked") {
+    return res.status(400).json({ success: false, message: "Seat already booked" });
+  }
+
+  if (seat.status !== "locked" || seat.lockedBy !== user) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Seat not locked by you or lock expired" });
+  }
+
+  seat.status = "booked";
+  seat.lockedBy = user;
+  seat.lockExpiry = null;
+
+  res.json({ success: true, message: `Seat ${seatId} booked successfully by ${user}`, seat });
+});
+
+app.listen(PORT, () => {
+  console.log(`🎟️ Ticket Booking API running on http://localhost:${PORT}`);
+});
